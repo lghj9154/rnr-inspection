@@ -231,6 +231,7 @@ dialog select{width:100%;border:1px solid var(--line);background:var(--bg);borde
       <div class="src" id="srcs"></div>
     </div>
     <div class="row">
+      <select class="btn" id="yearSel" aria-label="연도" hidden></select>
       <a class="btn" href="https://cinema-schedule-efn.pages.dev/#" target="_blank" rel="noopener">근무 스케줄</a>
       <span class="chip" id="me"></span><button class="btn" id="logoutBtn" hidden>로그아웃</button>
     </div>
@@ -267,7 +268,7 @@ dialog select{width:100%;border:1px solid var(--line);background:var(--bg);borde
     <button role="tab" data-tab="maint" aria-selected="false">유지보수 계약 대조</button>
     <button role="tab" data-tab="check" aria-selected="false">확인필요</button>
     <button role="tab" data-tab="slack" aria-selected="false">슬랙 완료 반영</button>
-    <button role="tab" data-tab="n27" aria-selected="false">27년 신규대상</button>
+    <button role="tab" data-tab="n27" aria-selected="false" id="n27TabBtn">신규대상</button>
     <button role="tab" data-tab="access" aria-selected="false" id="accessTabBtn" hidden>접속 기록</button>
   </nav>
 
@@ -381,7 +382,7 @@ dialog select{width:100%;border:1px solid var(--line);background:var(--bg);borde
   </section>
 
   <section id="tab-n27" hidden>
-    <p class="note">유지보수 계약에 정기점검이 있으나 2026년 설치라 올해 일정계획에서 빠진 곳입니다. 27년 계획 수립 시 포함합니다.</p>
+    <p class="note" id="n27Note"></p>
     <div class="tbl"><table><thead><tr><th>브랜드</th><th>사이트</th><th>설치(오픈)일</th><th>계약 형태</th><th>정기점검</th><th>계약 종료일</th><th>관</th><th>올해 방문</th></tr></thead><tbody id="n27Rows"></tbody></table></div>
   </section>
 </div>
@@ -457,7 +458,7 @@ function eff(v){
   x.isPlanned=!x.done&&!x.confirmed&&!!x.when; x.planKind=x.isPlanned?(x.date?'계획':'계획(달력)'):'';
   if(x.date) x.month=pd(x.date).getMonth()+1;
   const d=pd(x.when);
-  x.state=x.done?'done':d?(x.when>=TISO?'sched':'late'):(x.month?(x.month<TODAY.getMonth()+1?'late':'sched'):'tbd');
+  x.state=x.done?'done':d?(x.when>=TISO?'sched':'late'):(x.month?(year*12+x.month<TODAY.getFullYear()*12+TODAY.getMonth()+1?'late':'sched'):'tbd');
   if(!d && x.state==='sched') x.state='tbd2';
   return x;
 }
@@ -465,7 +466,7 @@ function allVisits(){
   const ex=Object.entries(extra).filter(([,e])=>!e.deleted).map(([id,e])=>({id,brand:e.brand,site:e.site,region:e.region||'',halls:e.halls||null,half:e.half||'',month:e.month||null,date:e.date||null,planned:null,visitors:e.visitors||'',done:!!e.done,confirmed:!!e.confirmed,note:e.memo||'',extra:true}));
   return [...base.visits,...ex].map(eff);
 }
-const label=e=>`${SHORT[e.brand]?SHORT[e.brand]+' ':''}${e.site}${e.half?` (${e.half.slice(0,1)})`:''}`;
+const label=e=>`${SHORT[e.brand]?SHORT[e.brand]+' ':''}${e.site}${e.half?` (${e.half==='이월'?'이월':e.half.slice(0,1)})`:''}`;
 const stName={done:'완료',sched:'예정',late:'지연',tbd:'미정',tbd2:'미정'};
 const stCls=s=>s==='tbd2'?'tbd':s;
 
@@ -476,7 +477,7 @@ function judgeSites(V){
   const out=[];
   for(const s of base.sites){
     const vs=by[skey(s.brand,s.site)]||[];
-    const cnt=vs.length, done=vs.filter(v=>v.state==='done').length;
+    const cnt=vs.filter(v=>v.half!=='이월').length, done=vs.filter(v=>v.state==='done').length;
     const left=vs.filter(v=>v.state!=='done');
     const next=left.map(v=>v.when).filter(Boolean).sort()[0]||null;
     const mono=s.brand.startsWith('모노')&&!s.inMaint;
@@ -786,7 +787,7 @@ $('#slackRun').onclick=async()=>{
     // 같은 사이트의 완료된 방문이 보고일 ±10일 안에 있으면 이미 반영된 보고
     if(doneV.some(e=>match(e)&&near(e.date,m.date,10))){sk.already++;return}
     const H=pd(m.date).getMonth()>=6?'하반기':'상반기';
-    let hits=open.filter(e=>match(e)&&!(e.half&&e.half!==H&&e.half!=='추가'));
+    let hits=open.filter(e=>match(e)&&!(e.half&&e.half!==H&&e.half!=='추가'&&e.half!=='이월'));
     if(!hits.length){ if(open.some(match)) sk.window++; return }
     hits.sort((a,b)=>Math.abs(pd(a.when||`${year}-${String(a.month||6).padStart(2,'0')}-15`)-pd(m.date))-Math.abs(pd(b.when||`${year}-${String(b.month||6).padStart(2,'0')}-15`)-pd(m.date)));
     const vid=hits[0].id;
@@ -945,6 +946,8 @@ async function loadAll(){
   if(!yrs.length) throw new Error('등록된 연도가 없습니다.');
   if(!yrs.some(y=>y.year===year)) year=yrs[yrs.length-1].year;
   const Y=yrs.find(y=>y.year===year);
+  $('#yearSel').innerHTML=yrs.map(y=>`<option value="${y.year}"${y.year===year?' selected':''}>${y.year}년</option>`).join(''); $('#yearSel').hidden=yrs.length<2;
+  $('#n27TabBtn').textContent=`${(year+1)%100}년 신규대상`; $('#n27Note').textContent=`유지보수 계약에 정기점검이 있으나 ${year}년 설치라 올해 일정계획에서 빠진 곳입니다. ${(year+1)%100}년 계획 수립 시 포함합니다.`;
   const [sites,visits,contract,staff,news,checks,seen,log,chg]=await Promise.all([
     q(sb.from('inspection_sites').select('*').order('id')),
     q(sb.from('inspection_visits').select('*').eq('year',year).order('id')),
@@ -985,6 +988,7 @@ function srcLine(){
 function showGate(msg){$('#gate').hidden=false;$('#app').hidden=true;if(msg)$('#gateMsg').textContent=msg}
 $('#loginBtn').onclick=()=>sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname+location.search,queryParams:{hd:ALLOWED_DOMAIN,prompt:'select_account'}}});
 $('#logoutBtn').onclick=async()=>{await sb.auth.signOut();location.reload()};
+$('#yearSel').onchange=async()=>{year=+$('#yearSel').value;calM=null;try{const u=new URL(location.href);u.searchParams.set('year',year);history.replaceState(null,'',u)}catch(e){}try{await loadAll()}catch(err){showLoadError(err)}};
 let started=false;
 async function start(session){
   const u=session&&session.user; if(!u){showGate();return}
